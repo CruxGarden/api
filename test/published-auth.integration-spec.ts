@@ -59,6 +59,29 @@ describe('Published visitor authentication', () => {
     ).body;
   }
 
+  it('emails a separately copyable code and the canonical Garden page, never the content origin', async () => {
+    for (const from of [origin, custom]) {
+      await app.get(PublishedAuthService).code(crux, from, 'owner@example.com');
+      const message = email.getLastEmail();
+      const code = codeFromEmail();
+      expect(message.subject).toBe('Your sign-in code for Published');
+      expect(message.body.split('\n')).toContain(code);
+      expect(message.body).toContain(
+        'Copy this entire sign-in code:\n\n' + code + '\n\n',
+      );
+      expect(message.body).toContain('paste the code into the sign-in box');
+      expect(message.body).toContain('Include the pc_ at the beginning.');
+      expect(message.body).toContain(`https://crux.garden/owner/${crux}`);
+      expect(message.body).toContain('expires in 5 minutes');
+      expect(message.body).not.toContain(from);
+      expect(message.body).not.toContain('.publish.crux.garden');
+      const session = await app
+        .get(PublishedAuthService)
+        .login(crux, from, 'owner@example.com', code);
+      expect(session.accessToken).toMatch(/^pv_/);
+    }
+  });
+
   beforeAll(async () => {
     process.env.JWT_SECRET = 'published-auth-integration-secret';
     fixture = await postgresFixture();

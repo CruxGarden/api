@@ -74,6 +74,12 @@ export class PublishedAuthService {
 
   async code(cruxId: string, origin: string, email: string) {
     const scope = await this.scope(cruxId, origin);
+    const page = await this.domains.publishedPage(cruxId);
+    if (page.error) throw page.error;
+    if (!page.data?.username || !page.data.slug)
+      throw new ForbiddenException('Published Garden page unavailable');
+    const gardenUrl = `https://crux.garden/${encodeURIComponent(page.data.username)}/${encodeURIComponent(page.data.slug)}`;
+    const title = page.data.title?.replace(/\s+/g, ' ').trim() || 'this app';
     const code = secret('pc_');
     await this.redis.set(
       key(code),
@@ -82,8 +88,19 @@ export class PublishedAuthService {
     );
     await this.email.send({
       email,
-      subject: 'Sign in to a published Crux',
-      body: `Your code for ${origin} is ${code}. This signs you into this creation only.`,
+      subject: `Your sign-in code for ${title}`,
+      body: [
+        'Copy this entire sign-in code:',
+        '',
+        code,
+        '',
+        `Return to ${title} and paste the code into the sign-in box. Include the pc_ at the beginning.`,
+        '',
+        `Open ${title}:`,
+        gardenUrl,
+        '',
+        `This code expires in 5 minutes and only signs you into ${title}.`,
+      ].join('\n'),
     });
     return { message: 'Sign-in code sent' };
   }

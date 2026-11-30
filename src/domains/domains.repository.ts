@@ -266,6 +266,31 @@ export class DomainsRepository {
     }
   }
 
+  /** Canonical Garden page for a published creation, independent of its content origin. */
+  async publishedPage(
+    cruxId: string,
+  ): Promise<
+    RepositoryResponse<
+      { username: string; slug: string; title: string | null } | undefined
+    >
+  > {
+    try {
+      const row = await this.dbService
+        .query()
+        .from('cruxes as c')
+        .join('authors as a', 'a.id', 'c.author_id')
+        .select('a.username', 'c.slug', 'c.title')
+        .where('c.id', cruxId)
+        .whereNull('c.deleted')
+        .whereNull('a.deleted')
+        .first();
+      return success(row);
+    } catch (error) {
+      this.logger.error('publishedPage failed', error as Error);
+      return failure(error);
+    }
+  }
+
   /** Domains an author has connected right now — pending, issuing or active; deleted rows do not count. */
   async countOpenByAuthor(
     authorId: string,
