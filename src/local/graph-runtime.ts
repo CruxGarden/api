@@ -1,4 +1,10 @@
 import {
+  GardenNavigation,
+  NavigationInput,
+  NavigationScope,
+  captureNavigation,
+} from './garden-navigation';
+import {
   FileContentWrite,
   FileContentDelete,
   FileProjectionHost,
@@ -1107,6 +1113,14 @@ export class LocalGraphRuntime {
         });
       return result.entry;
     });
+  }
+
+  async navigateGarden(input: NavigationInput, scope?: NavigationScope) {
+    const request = captureNavigation(input);
+    const access = scope && { ...scope };
+    return this.execute(() =>
+      new GardenNavigation(this.db, access).resolve(request),
+    );
   }
 
   readGardenMood(gardenId: string) {

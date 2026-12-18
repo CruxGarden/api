@@ -105,3 +105,8 @@ export type {
   FileProjectionIntent,
   FileProjectionHost,
 } from './file-mutation';
+export type {
+  NavigationInput,
+  NavigationResult,
+  NavigationIdentity,
+} from './garden-navigation';
