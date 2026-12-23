@@ -59,7 +59,7 @@ export class SyncService {
   }
 
   /** All admissions, head changes and metering share the same account transaction. */
-  private locked<T>(
+  locked<T>(
     accountId: string,
     work: () => Promise<T>,
     allowClosing = false,
@@ -109,7 +109,7 @@ export class SyncService {
     );
   }
 
-  private async notifyAfterPush(accountId: string): Promise<void> {
+  async notifyAfterPush(accountId: string): Promise<void> {
     try {
       const author = await this.authorService.findByAccountId(accountId);
       await this.notifications.afterWrite(author.id, accountId);
@@ -382,7 +382,7 @@ export class SyncService {
     return this.pull(accountId, 'crux', cruxId);
   }
 
-  private async cleanupRetired(accountId: string): Promise<void> {
+  async cleanupRetired(accountId: string): Promise<void> {
     const retired = await this.repo.forAccount(accountId, async () => {
       const heads = this.value(await this.repo.heads(accountId)) ?? [];
       return (this.value(await this.repo.uploads(accountId)) ?? []).filter(

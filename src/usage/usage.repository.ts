@@ -13,7 +13,7 @@ export interface UsageStorageRow {
 }
 export interface UsageSyncObjectRow {
   account_id: string;
-  kind: 'garden' | 'crux';
+  kind: 'garden' | 'crux' | 'home';
   object_id: string;
   bytes: string | number;
   title: string | null;
@@ -695,7 +695,7 @@ export class UsageRepository {
   // ── Sync (tied to the account) ──────────────────────────────────────────
   async upsertSyncObject(
     accountId: string,
-    kind: 'garden' | 'crux',
+    kind: 'garden' | 'crux' | 'home',
     objectId: string,
     bytes: number,
     title: string | null,
@@ -723,7 +723,7 @@ export class UsageRepository {
 
   async deleteSyncObject(
     accountId: string,
-    kind: 'garden' | 'crux',
+    kind: 'garden' | 'crux' | 'home',
     objectId: string,
   ): Promise<RepositoryResponse<void>> {
     try {

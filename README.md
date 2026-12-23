@@ -89,6 +89,21 @@ API change is not installed in the app until those consumer dependencies change.
 Full API verification and affected app/host/actual-desktop checks remain required
 for a changed runtime; see [CONTRIBUTING.md](CONTRIBUTING.md#local-runtime-changes).
 
+## Home backup and included AI
+
+Apply `20261223000000_home_backup_objects.ts` before enabling the Home routes. Configure private persistent object storage in production. The local storage fixture only verifies the API contract. Allow multipart requests with room for a 5 MiB object plus form overhead.
+
+Home signs in with the existing email code flow. All backup endpoints require an account bearer. Home holds the recovery phrase and encrypts the contents, file inventory and snapshot root locally. The service sees account-scoped opaque IDs, sizes and publication times. It cannot recover a lost phrase.
+
+- POST `/home-backups/missing` with `{ids}` checks up to 256 opaque IDs.
+- PUT `/home-backups/objects/:id` accepts one multipart field named `file`. The first stored object wins. GET on the same path streams that account’s ciphertext. A retry of an accepted object adds no usage.
+- POST `/home-backups/snapshots` with `{id}` publishes a stored root. GET lists up to 100 roots and returns `storageBytes` for Home, `usedBytes` across the account and `limitBytes` for the plan. Pass `nextCursor` as `cursor` for older copies.
+- DELETE `/home-backups` removes the account's entire Home archive. Use only for an explicit full reset. Every retained object counts against storage, even after an interrupted upload. Existing account usage includes Home alongside Garden ZIP storage. Over-limit accounts can still retrieve their data. Per-snapshot pruning needs a client inventory because only the client can read the references.
+
+Gyro uses `GET /inference/usage` and streaming `POST /inference/v1/messages` with one unique request ID per turn. The existing server plan, provider, reservation and settlement policy applies. Backup entitlement does not grant inference. This change creates no new subscription products and requires no provider credentials in Home.
+
+Exercise `test/home-backup.integration-spec.ts` with isolated PostgreSQL and local object storage. The optional allowance tests use `INCLUDED_TEST_DATABASE_URL` pointing at a separate disposable database.
+
 ## Maturity and verification
 
 This is a v1 release candidate with active ownership cleanup. The hosted API uses

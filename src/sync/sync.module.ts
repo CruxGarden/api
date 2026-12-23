@@ -1,3 +1,5 @@
+import { HomeBackupController } from './home-backup.controller';
+import { HomeBackupService } from './home-backup.service';
 import { SyncStorageModule } from './sync-storage.module';
 import { Module, forwardRef } from '@nestjs/common';
 import { SyncController } from './sync.controller';
@@ -13,8 +15,8 @@ import { AuthorModule } from '../author/author.module';
     forwardRef(() => UsageModule),
     forwardRef(() => AuthorModule),
   ],
-  controllers: [SyncController],
-  providers: [SyncService],
+  controllers: [SyncController, HomeBackupController],
+  providers: [SyncService, HomeBackupService],
   exports: [SyncService],
 })
 export class SyncModule {}

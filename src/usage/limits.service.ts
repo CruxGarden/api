@@ -1,7 +1,7 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { UsageService } from './usage.service';
 import { BillingService } from '../billing/billing.service';
-import { SETTLEMENT, planById } from './plans';
+import { SETTLEMENT, billingPeriod, planById } from './plans';
 
 /**
  * Grace-first enforcement (ADR 0011 amendment 3, ADR 0012):
@@ -49,12 +49,31 @@ export class LimitsService {
     return this.billing.assertAuthorNotSuspended(authorId);
   }
 
+  /** Recovery remains available over the limit. A new account may have
+   * no publishing author yet, but all of its sync storage still counts. */
+  async storageUsage(
+    authorId: string | null,
+    accountId: string | null | undefined,
+  ) {
+    const planId = await this.billing.planIdFor(accountId);
+    const now = new Date();
+    const usage = authorId
+      ? await this.usage.forAuthor(
+          authorId,
+          { plan: planId },
+          now,
+          accountId ?? undefined,
+        )
+      : await this.usage.syncForAccount(accountId, billingPeriod(now));
+    return { planId, plan: planById(planId), storageBytes: usage.storageBytes };
+  }
+
   /**
    * Would storing `incomingBytes` more (replacing `replacingBytes` already
    * counted) push the account past the hard line? Throws 402 if so.
    */
   async assertStorage(
-    authorId: string,
+    authorId: string | null,
     accountId: string | null | undefined,
     incomingBytes: number,
     replacingBytes = 0,
@@ -66,15 +85,11 @@ export class LimitsService {
     warn: boolean;
   }> {
     await this.assertNotSuspended(accountId);
-    const planId = await this.billing.planIdFor(accountId);
-    const plan = planById(planId);
-    const u = await this.usage.forAuthor(
+    const { plan, planId, storageBytes } = await this.storageUsage(
       authorId,
-      { plan: planId },
-      new Date(),
-      accountId ?? undefined,
+      accountId,
     );
-    const used = u.storageBytes - replacingBytes + incomingBytes;
+    const used = storageBytes - replacingBytes + incomingBytes;
     const limit = plan.storageBytes;
     const softLimit = Math.round(limit * SETTLEMENT.softLimitFactor);
     const hardLimit = limit * HARD_FACTOR;

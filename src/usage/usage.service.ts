@@ -62,9 +62,9 @@ export interface StoreUsage {
   requests: number;
 }
 
-/** One synced object (the garden backup, or one crux archive). */
+/** One sync meter (Garden, a Crux archive, or all encrypted Home objects). */
 export interface SyncObjectUsage {
-  kind: 'garden' | 'crux';
+  kind: 'garden' | 'crux' | 'home';
   id: string;
   title: string | null;
   bytes: number;
@@ -376,7 +376,7 @@ export class UsageService {
   // ── Sync (garden backups + synced cruxes, per account) ──────────────────
   async recordSyncObject(
     accountId: string,
-    kind: 'garden' | 'crux',
+    kind: 'garden' | 'crux' | 'home',
     objectId: string,
     bytes: number,
     title: string | null = null,
@@ -394,7 +394,7 @@ export class UsageService {
 
   async clearSyncObject(
     accountId: string,
-    kind: 'garden' | 'crux',
+    kind: 'garden' | 'crux' | 'home',
     objectId: string,
   ): Promise<void> {
     const r = await this.repo.deleteSyncObject(accountId, kind, objectId);
