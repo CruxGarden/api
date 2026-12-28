@@ -91,7 +91,7 @@ for a changed runtime; see [CONTRIBUTING.md](CONTRIBUTING.md#local-runtime-chang
 
 ## Home backup and included AI
 
-Apply `20261223000000_home_backup_objects.ts` before enabling the Home routes. Configure private persistent object storage in production. The local storage fixture only verifies the API contract. Allow multipart requests with room for a 5 MiB object plus form overhead.
+Apply `20261223000000_home_backup_objects.ts` before enabling the Home routes. Run migrations as the API database owner. The backup inventory enables row-level security and revokes direct access for public web roles. Configure private persistent object storage in production. The local storage fixture only verifies the API contract. Allow multipart requests with room for a 5 MiB object plus form overhead.
 
 Home signs in with the existing email code flow. All backup endpoints require an account bearer. Home holds the recovery phrase and encrypts the contents, file inventory and snapshot root locally. The service sees account-scoped opaque IDs, sizes and publication times. It cannot recover a lost phrase.
 

@@ -1,3 +1,4 @@
+import { up as createBackupTable } from '../db/migrations/20261223000000_home_backup_objects';
 import { execFile } from 'node:child_process';
 import { HostedCheckoutFixture } from './support/hosted-checkout';
 import { BillingController } from '../src/billing/billing.controller';
@@ -174,6 +175,29 @@ describe('Hosted Home backup ownership', () => {
   afterAll(async () => {
     await fixture?.close();
     process.env = { ...env };
+  });
+
+  it('keeps backup metadata private even with hosted default grants', async () => {
+    await db().transaction(async (trx) => {
+      // Re-run the migration in an isolated schema with PostgREST-style roles.
+      await trx.raw(`
+        CREATE ROLE anon;
+        CREATE ROLE authenticated;
+        CREATE SCHEMA hosted;
+        SET LOCAL search_path TO hosted, public;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA hosted GRANT ALL ON TABLES TO anon, authenticated;
+      `);
+      await createBackupTable(trx);
+      const result = await trx.raw(`
+        SELECT relrowsecurity AS protected,
+          (SELECT count(*)::int FROM information_schema.role_table_grants
+           WHERE table_schema = 'hosted' AND table_name = 'home_backup_objects'
+             AND grantee IN ('PUBLIC', 'anon', 'authenticated')) AS grants
+        FROM pg_class WHERE oid = 'hosted.home_backup_objects'::regclass
+      `);
+      expect(result.rows).toEqual([{ protected: true, grants: 0 }]);
+      await trx.rollback();
+    });
   });
 
   async function http(payment?: BillingService, ai?: InferenceService) {
