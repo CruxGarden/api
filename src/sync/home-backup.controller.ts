@@ -96,6 +96,12 @@ export class HomeBackupController {
     return this.backup.publish(req.account.id, body.id);
   }
 
+  @Get('usage')
+  @Header('Cache-Control', 'private, no-store')
+  usage(@Req() req: AuthRequest) {
+    return this.backup.allowance(req.account.id);
+  }
+
   @Get('snapshots')
   @Header('Cache-Control', 'private, no-store')
   list(@Req() req: AuthRequest, @Query('cursor') cursor?: string) {

@@ -65,7 +65,18 @@ export class LimitsService {
           accountId ?? undefined,
         )
       : await this.usage.syncForAccount(accountId, billingPeriod(now));
-    return { planId, plan: planById(planId), storageBytes: usage.storageBytes };
+    const plan = planById(planId);
+    return {
+      planId,
+      plan,
+      storageBytes: usage.storageBytes,
+      hardLimitBytes: plan.storageBytes * HARD_FACTOR,
+      publishedBytes: 'publish' in usage ? usage.publish.storageBytes : 0,
+      publishedTransferBytes:
+        'publish' in usage ? usage.publish.bandwidthBytes : 0,
+      transferBytes:
+        'publish' in usage ? usage.bandwidthBytes : usage.transferBytes,
+    };
   }
 
   /**
@@ -85,15 +96,12 @@ export class LimitsService {
     warn: boolean;
   }> {
     await this.assertNotSuspended(accountId);
-    const { plan, planId, storageBytes } = await this.storageUsage(
-      authorId,
-      accountId,
-    );
+    const { plan, planId, storageBytes, hardLimitBytes } =
+      await this.storageUsage(authorId, accountId);
     const used = storageBytes - replacingBytes + incomingBytes;
     const limit = plan.storageBytes;
     const softLimit = Math.round(limit * SETTLEMENT.softLimitFactor);
-    const hardLimit = limit * HARD_FACTOR;
-    if (limit > 0 && used > hardLimit) {
+    if (limit > 0 && used > hardLimitBytes) {
       throw new OverLimitException(
         `This ${what} would put you at ${fmt(used)} of storage — more than twice the ${fmt(limit)} on the ${plan.name} plan. Free up space or upgrade your plan in Settings.`,
         { limit, used, planId, kind: 'storage' },

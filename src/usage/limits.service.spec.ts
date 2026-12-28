@@ -109,3 +109,23 @@ describe('LimitsService (grace-first)', () => {
     await expect(limits.assertNotSuspended(null)).resolves.toBeUndefined();
   });
 });
+
+it('keeps publishing distinct from shared totals on a paid plan', async () => {
+  const limits = new LimitsService(
+    {
+      forAuthor: async () => ({
+        storageBytes: 900,
+        bandwidthBytes: 1100,
+        publish: { storageBytes: 450, bandwidthBytes: 100 },
+      }),
+    } as never,
+    { planIdFor: async () => 'gardener' } as never,
+  );
+  expect(await limits.storageUsage('author', 'account')).toMatchObject({
+    publishedBytes: 450,
+    publishedTransferBytes: 100,
+    storageBytes: 900,
+    transferBytes: 1100,
+    hardLimitBytes: 20 * GB,
+  });
+});

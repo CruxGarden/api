@@ -95,6 +95,7 @@ Apply `20261223000000_home_backup_objects.ts` before enabling the Home routes. C
 
 Home signs in with the existing email code flow. All backup endpoints require an account bearer. Home holds the recovery phrase and encrypts the contents, file inventory and snapshot root locally. The service sees account-scoped opaque IDs, sizes and publication times. It cannot recover a lost phrase.
 
+- GET `/home-backups/usage` returns the signed-in account’s effective plan, shared storage and transfer totals, Home storage, published site storage and transfer, and the storage enforcement threshold. This private response contains no snapshot identifiers or site names. It works before an account creates a publishing profile. Reads and recovery stay available above the upload threshold.
 - POST `/home-backups/missing` with `{ids}` checks up to 256 opaque IDs.
 - PUT `/home-backups/objects/:id` accepts one multipart field named `file`. The first stored object wins. GET on the same path streams that account’s ciphertext. A retry of an accepted object adds no usage.
 - POST `/home-backups/snapshots` with `{id}` publishes a stored root. GET lists up to 100 roots and returns `storageBytes` for Home, `usedBytes` across the account and `limitBytes` for the plan. Pass `nextCursor` as `cursor` for older copies.

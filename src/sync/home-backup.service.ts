@@ -264,6 +264,30 @@ export class HomeBackupService {
     });
   }
 
+  // Use the same meter as upload admission, including for accounts without
+  // a publishing profile. No snapshot IDs or site details leave this route.
+  async allowance(account: string) {
+    return this.sync.locked(account, async () => {
+      const head = await this.active(account);
+      const meter = await this.limits.storageUsage(
+        await this.author(account),
+        account,
+      );
+      return {
+        planId: meter.plan.id,
+        planName: meter.plan.name,
+        storageBytes: Number(head?.size ?? 0),
+        usedBytes: meter.storageBytes,
+        limitBytes: meter.plan.storageBytes,
+        hardLimitBytes: meter.hardLimitBytes,
+        publishedBytes: meter.publishedBytes,
+        publishedTransferBytes: meter.publishedTransferBytes,
+        transferBytes: meter.transferBytes,
+        transferLimitBytes: meter.plan.bandwidthBytesPerPeriod,
+      };
+    });
+  }
+
   async list(account: string, cursor?: string) {
     if (cursor !== undefined && !validId(cursor))
       throw new BadRequestException('Invalid snapshot cursor');

@@ -289,6 +289,55 @@ describe('Hosted Home backup ownership', () => {
     expect(await owner.get(other, chunk)).toEqual(Buffer.from('separate'));
   });
 
+  it('shows aggregate Home allowances across plan changes without disclosing private items', async () => {
+    const web = await http();
+    const route = '/home-backups/usage';
+    await web.get(route).expect(401);
+    await owner.put(account, chunk, bytes);
+    await usage.recordSyncObject(account, 'garden', 'garden', 20);
+    const read = async (id: typeof account) =>
+      (
+        await web
+          .get(route)
+          .set('Authorization', token(id))
+          .expect('Cache-Control', 'private, no-store')
+          .expect(200)
+      ).body;
+    expect(await read(account)).toEqual({
+      planId: 'free',
+      planName: 'Free',
+      storageBytes: bytes.length,
+      usedBytes: bytes.length + 20,
+      limitBytes: GB,
+      hardLimitBytes: 2 * GB,
+      publishedBytes: 0,
+      publishedTransferBytes: 0,
+      transferBytes: bytes.length,
+      transferLimitBytes: GB,
+    });
+    expect(await read(other)).toMatchObject({
+      usedBytes: 0,
+      storageBytes: 0,
+      transferBytes: 0,
+    });
+    plan = 'gardener_plus';
+    expect(await read(account)).toMatchObject({
+      planName: 'Gardener Plus',
+      hardLimitBytes: 20 * GB,
+      limitBytes: 10 * GB,
+      transferLimitBytes: 25 * GB,
+    });
+    await usage.recordSyncObject(other, 'garden', 'garden', 3 * GB);
+    plan = 'free';
+    expect(await read(other)).toMatchObject({
+      usedBytes: 3 * GB,
+      hardLimitBytes: 2 * GB,
+    });
+    await expect(owner.put(other, chunk, bytes)).rejects.toMatchObject({
+      status: 402,
+    });
+  });
+
   it('bounds multipart and metadata and never accepts a caller-supplied account', async () => {
     const web = await http();
     const auth = token();
