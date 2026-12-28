@@ -1,3 +1,13 @@
+import { execFile } from 'node:child_process';
+import { HostedCheckoutFixture } from './support/hosted-checkout';
+import { BillingController } from '../src/billing/billing.controller';
+import { BillingRepository } from '../src/billing/billing.repository';
+import { BillingService } from '../src/billing/billing.service';
+import { InferenceController } from '../src/inference/inference.controller';
+import { InferenceService } from '../src/inference/inference.service';
+import { InferenceRepository } from '../src/inference/inference.repository';
+import { IncludedImageService } from '../src/inference/image.service';
+import { cost, SONNET } from '../src/inference/policy';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -75,8 +85,8 @@ describe('Hosted Home backup ownership', () => {
   const db = () => fixture.db.query();
   const token = (id = account) =>
     'Bearer ' + jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '5m' });
-  function service() {
-    const limits = new LimitsService(usage, billing as never);
+  function service(payment?: BillingService) {
+    const limits = new LimitsService(usage, payment ?? (billing as never));
     const repository = new SyncRepository(fixture.db, logger);
     const zip = new SyncService(
       store,
@@ -141,6 +151,11 @@ describe('Hosted Home backup ownership', () => {
       'sync_recoveries',
       'usage_sync_objects',
       'usage_sync_daily',
+      'billing_notifications',
+      'billing_delivery_failures',
+      'billing_checkout_attempts',
+      'billing_events',
+      'subscriptions',
       'billing_account_state',
     ])
       await db()(table).delete();
@@ -161,11 +176,21 @@ describe('Hosted Home backup ownership', () => {
     process.env = { ...env };
   });
 
-  async function http() {
+  async function http(payment?: BillingService, ai?: InferenceService) {
     const module = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }])],
-      controllers: [HomeBackupController],
+      controllers: [
+        HomeBackupController,
+        ...(payment ? [BillingController, InferenceController] : []),
+      ],
       providers: [
+        ...(payment
+          ? [
+              { provide: BillingService, useValue: payment },
+              { provide: InferenceService, useValue: ai },
+              { provide: IncludedImageService, useValue: {} },
+            ]
+          : []),
         { provide: APP_GUARD, useClass: ThrottlerGuard },
         { provide: HomeBackupService, useValue: owner },
         { provide: LoggerService, useValue: logger },
@@ -624,4 +649,200 @@ describe('Hosted Home backup ownership', () => {
     ).toMatchObject({ downloads: 0 });
     expect(await owner.get(account, chunk)).toEqual(bytes);
   });
+  async function subscriptionFixture(hosted = false) {
+    delete process.env.STRIPE_SECRET_KEY;
+    delete process.env.BILLING_PROVIDER;
+    process.env.STRIPE_TRIAL_DAYS = '0';
+    const provider = new HostedCheckoutFixture();
+    if (hosted) Object.defineProperty(provider, 'name', { value: 'stripe' });
+    const payment = new BillingService(
+      new BillingRepository(fixture.db, logger),
+      logger,
+      { send: jest.fn() } as never,
+    );
+    payment.useProvider(provider, {
+      monthly: { planId: 'gardener', interval: 'month' },
+    });
+    const ai = new InferenceService(
+      new InferenceRepository(fixture.db),
+      payment,
+      logger,
+    );
+    const generate = jest.fn().mockResolvedValue([
+      {
+        type: 'message_start',
+        message: {
+          role: 'assistant',
+          usage: { input_tokens: 10, output_tokens: 0 },
+        },
+      },
+      {
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'text', text: '' },
+      },
+      {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: 'Welcome home' },
+      },
+      { type: 'content_block_stop', index: 0 },
+      {
+        type: 'message_delta',
+        delta: { stop_reason: 'end_turn' },
+        usage: { output_tokens: 3 },
+      },
+      { type: 'message_stop' },
+    ]);
+    jest.spyOn(ai as any, 'provider').mockReturnValue({
+      messages: {
+        countTokens: jest.fn().mockResolvedValue({ input_tokens: 10 }),
+        create: generate,
+      },
+    });
+    jest.spyOn(ai, 'available').mockReturnValue(true);
+    owner = service(payment).backup;
+    const web = await http(payment, ai);
+    return { web, provider, payment, generate };
+  }
+
+  it('uses the same subscription for Home storage and metered Gyro across activation and cancellation', async () => {
+    const { web, provider, payment, generate } = await subscriptionFixture();
+    const auth = token();
+    const get = (path: string) =>
+      web
+        .get(path)
+        .set('Authorization', auth)
+        .expect(200)
+        .then((r) => r.body);
+    const post = (path: string) => web.post(path).set('Authorization', auth);
+    const turn = (requestId = randomUUID()) =>
+      post('/inference/v1/messages')
+        .set('x-request-id', requestId)
+        .send({
+          model: 'garden-included',
+          stream: true,
+          max_tokens: 4096,
+          system: 'Answer briefly.',
+          messages: [{ role: 'user', content: 'Hello' }],
+        });
+    const upload = (key: string) =>
+      web
+        .put('/home-backups/objects/' + key)
+        .set('Authorization', auth)
+        .attach('file', bytes, 'object');
+    await usage.recordSyncObject(account, 'garden', 'garden', 2 * GB);
+    await upload(chunk).expect(402);
+    await turn().expect(402);
+    await post('/billing/checkout')
+      .send({ planId: 'gardener', interval: 'month' })
+      .expect(200);
+    expect(await get('/billing/me')).toMatchObject({
+      pendingCheckout: true,
+      plan: { id: 'free' },
+    });
+    await turn().expect(402);
+    expect(generate).not.toHaveBeenCalled();
+    const [receipt] = provider.created.values();
+    provider.complete(receipt.sessionId);
+    await post('/billing/sync').send({}).expect(200);
+    expect(await get('/home-backups/usage')).toMatchObject({
+      planId: 'gardener',
+      limitBytes: 10 * GB,
+    });
+    await upload(chunk).expect(200);
+    await upload(chunk).expect(200);
+    expect(await get('/home-backups/usage')).toMatchObject({
+      storageBytes: bytes.length,
+      transferBytes: bytes.length,
+    });
+    const requestId = randomUUID();
+    const stream = await turn(requestId).expect(200);
+    expect(stream.text).toContain('Welcome home');
+    await turn(requestId).expect(409);
+    expect(generate).toHaveBeenCalledTimes(1);
+    const charge = cost(SONNET, {
+      input: 10,
+      output: 3,
+      cacheRead: 0,
+      cacheWrite: 0,
+    });
+    const aiUsage = await get('/inference/usage');
+    expect(aiUsage).toMatchObject({
+      planId: 'gardener',
+      eligible: true,
+      windows: [
+        { durationHours: 5, usedMicrodollars: charge },
+        { durationHours: 720, usedMicrodollars: charge },
+      ],
+    });
+    expect(
+      (
+        await web
+          .get('/inference/usage')
+          .set('Authorization', token(other))
+          .expect(200)
+      ).body.eligible,
+    ).toBe(false);
+    const [active] = provider.subscriptions.values();
+    provider.emit({
+      id: 'evt_home_cancel',
+      type: 'subscription.deleted',
+      subscription: { ...active, status: 'canceled' },
+    });
+    await payment.handleWebhook(Buffer.from('{}'), 'fixture');
+    expect(await get('/home-backups/usage')).toMatchObject({
+      planId: 'free',
+      storageBytes: bytes.length,
+    });
+    await turn().expect(402);
+    await upload(rootId).expect(402);
+    expect(generate).toHaveBeenCalledTimes(1);
+    const restored = await web
+      .get('/home-backups/objects/' + chunk)
+      .set('Authorization', auth)
+      .expect(200);
+    expect(restored.body).toEqual(bytes);
+  }, 60000);
+
+  if (process.env.CRUX_HOME_CHECKOUT) {
+    it('round trips a real Home through hosted checkout, cloud backups, Gyro and a downgrade', async () => {
+      const { provider, payment, generate } = await subscriptionFixture(true);
+      await app.listen(0, '127.0.0.1');
+      const port = app.getHttpServer().address().port;
+      const client = (stage: string) =>
+        new Promise<void>((resolve, reject) => {
+          const task = execFile(
+            process.execPath,
+            [join(__dirname, 'support/home-client.cjs')],
+            {
+              timeout: 60000,
+              env: {
+                HOME_RUNTIME: process.env.HOME_RUNTIME,
+                CRUX_HOME_CHECKOUT: process.env.CRUX_HOME_CHECKOUT,
+                PATH: process.env.PATH,
+              },
+            },
+            (error) => (error ? reject(error) : resolve()),
+          );
+          task.stdin.end(
+            JSON.stringify({ port, stage, accessToken: token().slice(7) }),
+          );
+        });
+      await usage.recordSyncObject(account, 'garden', 'garden', 2 * GB);
+      await client('free');
+      const [receipt] = provider.created.values();
+      provider.complete(receipt.sessionId);
+      await client('paid');
+      expect(generate).toHaveBeenCalledTimes(1);
+      const [active] = provider.subscriptions.values();
+      provider.emit({
+        id: 'evt_home_downgrade',
+        type: 'subscription.deleted',
+        subscription: { ...active, status: 'canceled' },
+      });
+      await payment.handleWebhook(Buffer.from('{}'), 'fixture');
+      await client('recover');
+    }, 210000);
+  }
 });

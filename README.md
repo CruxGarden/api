@@ -105,6 +105,23 @@ Gyro uses `GET /inference/usage` and streaming `POST /inference/v1/messages` wit
 
 Exercise `test/home-backup.integration-spec.ts` with isolated PostgreSQL and local object storage. The optional allowance tests use `INCLUDED_TEST_DATABASE_URL` pointing at a separate disposable database.
 
+The subscription test follows an account from Free through pending checkout and activation, metered chat and cancellation. It checks that duplicate request IDs do not bill twice and that downloads still work above the downgraded storage limit. Payment and model providers are simulated.
+
+For the optional Home round trip, build a temporary runtime from a trusted checkout of the Home monorepo. Use Node 22 with the dependencies installed in both repositories. Run these commands from the API checkout.
+
+```sh
+export CRUX_HOME_CHECKOUT=/absolute/path/to/crux-garden
+trial="$(mktemp -d)"
+(
+  cd "$CRUX_HOME_CHECKOUT" &&
+  apps/home-desktop/source-kit "$trial/kit" &&
+  node tools/home-runtime/build.mjs "$trial/kit/src"
+) &&
+HOME_RUNTIME="$trial/kit/src/runtime" npm run test:integration -- home-backup
+```
+
+This runs the actual Home account, backup and Gyro clients against a disposable Nest server on loopback. A short-lived fixture token replaces email sign-in. The test transfers two encrypted snapshots, verifies reuse, reads both AI allowance windows and reopens a restored note in a new profile after cancellation. The checkout URL is inspected without opening it.
+
 ## Maturity and verification
 
 This is a v1 release candidate with active ownership cleanup. The hosted API uses
