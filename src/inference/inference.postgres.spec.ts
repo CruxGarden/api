@@ -173,14 +173,18 @@ const url = process.env.INCLUDED_TEST_DATABASE_URL;
     it('clamps the output budget to what remains, attributes the row, and refuses below the minimum', async () => {
       const crux = randomUUID();
       const used = randomUUID();
+      const input = 20_000;
+      // Leave exactly half of the requested output, even when model
+      // prices change. The previous fixed balance covered all 8,192.
+      const remaining = reservation(SONNET, input, 4096);
+      const spent = ALLOWANCES.gardener.fiveHour - remaining;
       await repo.reserve(
         account,
         used,
-        [{ model: SONNET, amount: 600_000 }],
+        [{ model: SONNET, amount: spent }],
         ALLOWANCES.gardener,
       );
-      await repo.settle(account, used, 600_000, null, 'uncertain');
-      const input = 20_000;
+      await repo.settle(account, used, spent, null, 'uncertain');
       const full = reservation(SONNET, input, 8192);
       const clamped = await repo.reserve(
         account,
@@ -190,8 +194,8 @@ const url = process.env.INCLUDED_TEST_DATABASE_URL;
         new Date(),
         { cruxId: crux, kind: 'chat' },
       );
-      expect(clamped.data!.maxTokens).toBeLessThan(8192);
-      expect(clamped.data!.amount).toBeLessThanOrEqual(150_000);
+      expect(clamped.data!.maxTokens).toBe(4096);
+      expect(clamped.data!.amount).toBe(remaining);
       const rows = (await repo.rows(account)).data!;
       expect(rows[1]).toMatchObject({ crux_id: crux, kind: 'chat' });
       const refused = await repo.reserve(

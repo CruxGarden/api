@@ -89,6 +89,39 @@ API change is not installed in the app until those consumer dependencies change.
 Full API verification and affected app/host/actual-desktop checks remain required
 for a changed runtime; see [CONTRIBUTING.md](CONTRIBUTING.md#local-runtime-changes).
 
+## Home backup and included AI
+
+Apply `20261223000000_home_backup_objects.ts` before enabling the Home routes. Run migrations as the API database owner. The backup inventory enables row-level security and revokes direct access for public web roles. Configure private persistent object storage in production. The local storage fixture only verifies the API contract. Allow multipart requests with room for a 5 MiB object plus form overhead.
+
+Home signs in with the existing email code flow. All backup endpoints require an account bearer. Home holds the recovery phrase and encrypts the contents, file inventory and snapshot root locally. The service sees account-scoped opaque IDs, sizes and publication times. It cannot recover a lost phrase.
+
+- GET `/home-backups/usage` returns the signed-in account’s effective plan, shared storage and transfer totals, Home storage, published site storage and transfer, and the storage enforcement threshold. This private response contains no snapshot identifiers or site names. It works before an account creates a publishing profile. Reads and recovery stay available above the upload threshold.
+- POST `/home-backups/missing` with `{ids}` checks up to 256 opaque IDs.
+- PUT `/home-backups/objects/:id` accepts one multipart field named `file`. The first stored object wins. GET on the same path streams that account’s ciphertext. A retry of an accepted object adds no usage.
+- POST `/home-backups/snapshots` with `{id}` publishes a stored root. GET lists up to 100 roots and returns `storageBytes` for Home, `usedBytes` across the account and `limitBytes` for the plan. Pass `nextCursor` as `cursor` for older copies.
+- DELETE `/home-backups` removes the account's entire Home archive. Use only for an explicit full reset. Every retained object counts against storage, even after an interrupted upload. Existing account usage includes Home alongside Garden ZIP storage. Over-limit accounts can still retrieve their data. Per-snapshot pruning needs a client inventory because only the client can read the references.
+
+Gyro uses `GET /inference/usage` and streaming `POST /inference/v1/messages` with one unique request ID per turn. The existing server plan, provider, reservation and settlement policy applies. Backup entitlement does not grant inference. This change creates no new subscription products and requires no provider credentials in Home.
+
+Exercise `test/home-backup.integration-spec.ts` with isolated PostgreSQL and local object storage. The optional allowance tests use `INCLUDED_TEST_DATABASE_URL` pointing at a separate disposable database.
+
+The subscription test follows an account from Free through pending checkout and activation, metered chat and cancellation. It checks that duplicate request IDs do not bill twice and that downloads still work above the downgraded storage limit. Payment and model providers are simulated.
+
+For the optional Home round trip, build a temporary runtime from a trusted checkout of the Home monorepo. Use Node 22 with the dependencies installed in both repositories. Run these commands from the API checkout.
+
+```sh
+export CRUX_HOME_CHECKOUT=/absolute/path/to/crux-garden
+trial="$(mktemp -d)"
+(
+  cd "$CRUX_HOME_CHECKOUT" &&
+  apps/home-desktop/source-kit "$trial/kit" &&
+  node tools/home-runtime/build.mjs "$trial/kit/src"
+) &&
+HOME_RUNTIME="$trial/kit/src/runtime" npm run test:integration -- home-backup
+```
+
+This runs the actual Home account, backup and Gyro clients against a disposable Nest server on loopback. A short-lived fixture token replaces email sign-in. The test transfers two encrypted snapshots, verifies reuse, reads both AI allowance windows and reopens a restored note in a new profile after cancellation. The checkout URL is inspected without opening it.
+
 ## Maturity and verification
 
 This is a v1 release candidate with active ownership cleanup. The hosted API uses

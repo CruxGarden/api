@@ -7,7 +7,7 @@ import type { RepositoryResponse } from '../common/types/interfaces';
 
 export interface SyncHead {
   account_id: string;
-  kind: 'garden' | 'crux';
+  kind: 'garden' | 'crux' | 'home';
   object_id: string;
   revision_id: string;
   status: 'active' | 'deleting' | 'deleted';
@@ -16,6 +16,14 @@ export interface SyncHead {
   slug: string | null;
   title: string | null;
   updated_at: Date | string;
+}
+
+export interface HomeObject {
+  account_id: string;
+  object_id: string;
+  revision_id: string;
+  size: number;
+  published_at: Date | null;
 }
 
 export interface SyncUpload {
@@ -146,6 +154,94 @@ export class SyncRepository {
         .delete();
     });
   }
+  homeObject(
+    accountId: string,
+    objectId: string,
+  ): Promise<RepositoryResponse<HomeObject | null>> {
+    return this.result(
+      async () =>
+        (await this.db
+          .query()<HomeObject>('home_backup_objects')
+          .where({ account_id: accountId, object_id: objectId })
+          .first()) ?? null,
+    );
+  }
+  existingHomeObjects(
+    accountId: string,
+    ids: string[],
+  ): Promise<RepositoryResponse<string[]>> {
+    return this.result(() =>
+      this.db
+        .query()('home_backup_objects')
+        .where({ account_id: accountId })
+        .whereIn('object_id', ids)
+        .pluck('object_id'),
+    );
+  }
+  commitHomeObject(object: HomeObject) {
+    return this.result(async () => {
+      // Move the private intent into immutable storage metadata atomically.
+      // A committed object is no longer eligible for upload recovery.
+      const moved = await this.db
+        .query()('sync_uploads')
+        .where({
+          account_id: object.account_id,
+          revision_id: object.revision_id,
+          object_id: object.object_id,
+          kind: 'home',
+          state: 'uploading',
+        })
+        .delete();
+      if (moved !== 1) throw new Error('Missing Home upload intent');
+      await this.db.query()('home_backup_objects').insert(object);
+    });
+  }
+  publishHomeObject(accountId: string, objectId: string, at: Date) {
+    return this.result(async () => {
+      const updated = await this.db
+        .query()('home_backup_objects')
+        .where({ account_id: accountId, object_id: objectId })
+        .whereNull('published_at')
+        .update({ published_at: at });
+      if (updated !== 1) throw new Error('Home object changed');
+    });
+  }
+  homeSnapshots(
+    accountId: string,
+    before?: HomeObject,
+  ): Promise<
+    RepositoryResponse<Pick<HomeObject, 'object_id' | 'published_at'>[]>
+  > {
+    return this.result(() =>
+      this.db
+        .query()('home_backup_objects')
+        .where({ account_id: accountId })
+        .whereNotNull('published_at')
+        .modify((query) => {
+          if (before)
+            query.whereRaw('(published_at, object_id) < (?, ?)', [
+              before.published_at,
+              before.object_id,
+            ]);
+        })
+        .orderBy('published_at', 'desc')
+        .orderBy('object_id', 'desc')
+        .limit(101)
+        .select('object_id', 'published_at'),
+    );
+  }
+  clearHomeObjects(accountId: string) {
+    return this.result(async () => {
+      await this.db
+        .query()('home_backup_objects')
+        .where({ account_id: accountId })
+        .delete();
+      await this.db
+        .query()('sync_uploads')
+        .where({ account_id: accountId, kind: 'home', state: 'retired' })
+        .delete();
+    });
+  }
   completeAccountCleanup(accountId: string): Promise<RepositoryResponse<void>> {
     return this.result(async () => {
       await this.db
@@ -154,6 +250,10 @@ export class SyncRepository {
         .update({ status: 'deleted', storage_path: null, size: 0 });
       await this.db
         .query()('sync_uploads')
+        .where({ account_id: accountId })
+        .delete();
+      await this.db
+        .query()('home_backup_objects')
         .where({ account_id: accountId })
         .delete();
       await this.db
