@@ -105,3 +105,20 @@ export type {
   FileProjectionIntent,
   FileProjectionHost,
 } from './file-mutation';
+export type {
+  NavigationInput,
+  NavigationResult,
+  NavigationIdentity,
+} from './garden-navigation';
+export {
+  privateGraph,
+  installationGraph,
+  contentGraph,
+  readPortableContent,
+} from './private-graph';
+export {
+  atlasFields,
+  atlasPath,
+  isAtlasToken,
+  parseAtlasAddress,
+} from './atlas-address';

@@ -1,3 +1,10 @@
+import { contentGraph } from './private-graph';
+import {
+  GardenNavigation,
+  NavigationInput,
+  NavigationScope,
+  captureNavigation,
+} from './garden-navigation';
 import {
   FileContentWrite,
   FileContentDelete,
@@ -1109,6 +1116,14 @@ export class LocalGraphRuntime {
     });
   }
 
+  async navigateGarden(input: NavigationInput, scope?: NavigationScope) {
+    const request = captureNavigation(input);
+    const access = scope && { ...scope };
+    return this.execute(() =>
+      new GardenNavigation(this.db, access).resolve(request),
+    );
+  }
+
   readGardenMood(gardenId: string) {
     return this.execute(({ gardenMood }) => gardenMood.read(gardenId));
   }
@@ -1352,6 +1367,16 @@ export class LocalGraphRuntime {
     operation: (connection: Connection) => T,
   ): Promise<T> {
     return this.enqueue(() => this.withConnection(operation));
+  }
+
+  privateContent(scope: NavigationScope) {
+    return contentGraph(
+      {
+        installation: (operation) =>
+          this.enqueue(() => this.withConnection(operation)),
+      },
+      scope,
+    );
   }
 
   createAuthor(input: AuthorCreate) {

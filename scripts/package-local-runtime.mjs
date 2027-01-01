@@ -128,6 +128,14 @@ const manifest = {
   main: './dist/src/local/index.js',
   types: './dist/src/local/index.d.ts',
   exports: {
+    './content': {
+      types: './dist/src/local/private-graph.d.ts',
+      default: './dist/src/local/private-graph.js',
+    },
+    './addresses': {
+      types: './dist/src/local/atlas-address.d.ts',
+      default: './dist/src/local/atlas-address.js',
+    },
     '.': {
       types: './dist/src/local/index.d.ts',
       default: './dist/src/local/index.js',
