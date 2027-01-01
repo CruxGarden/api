@@ -96,6 +96,12 @@ export interface InvoiceSummary {
 /** How many invoices Settings and the closure email carry. */
 export const INVOICE_LIMIT = 24;
 
+export const PORTAL_ACTIONS = ['payment', 'update', 'cancel'] as const;
+export type PortalAction = (typeof PORTAL_ACTIONS)[number];
+export type PortalFlow =
+  | { action: 'payment' }
+  | { action: 'update' | 'cancel'; subscription: string };
+
 export interface BillingProvider {
   readonly name: string;
   readonly instantCheckout?: boolean;
@@ -104,7 +110,11 @@ export interface BillingProvider {
   createCheckout(
     req: CheckoutRequest,
   ): Promise<{ url: string; sessionId: string }>;
-  portalUrl(customerId: string, returnUrl: string): Promise<string>;
+  portalUrl(
+    customerId: string,
+    returnUrl: string,
+    flow?: PortalFlow,
+  ): Promise<string>;
   /** Most recent invoices first, at most `limit`. A customer the provider no
    * longer has returns []; unavailability throws. */
   invoices(customerId: string, limit: number): Promise<InvoiceSummary[]>;

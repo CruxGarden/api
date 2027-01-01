@@ -32,6 +32,8 @@ import { BillingRepository, type SubscriptionRow } from './billing.repository';
 import {
   INVOICE_LIMIT,
   MockBillingProvider,
+  type PortalAction,
+  type PortalFlow,
   type InvoiceSummary,
   type BillingEvent,
   type BillingProvider,
@@ -633,13 +635,30 @@ export class BillingService {
     }
   }
 
-  async portal(accountId: string): Promise<{ url: string }> {
+  async portal(
+    accountId: string,
+    action?: PortalAction,
+  ): Promise<{ url: string }> {
     const row = await this.subscriptionFor(accountId);
     if (!row?.customer_id)
       throw new BadRequestException('No billing account yet');
+    // A portal flow opens a review, never a mutation. Resolve both
+    // provider IDs from the signed-in account on every request.
+    let flow: PortalFlow | undefined;
+    if (action === 'payment') flow = { action };
+    if (action === 'update' || action === 'cancel') {
+      if (
+        !row.subscription_id ||
+        !['active', 'trialing', 'past_due'].includes(row.status) ||
+        (action === 'cancel' && scheduledEnd(row))
+      )
+        throw new ConflictException('Refresh your plan before continuing');
+      flow = { action, subscription: row.subscription_id };
+    }
     const url = await this.provider.portalUrl(
       row.customer_id,
       `${returnBase()}/billing/return`,
+      flow,
     );
     return { url };
   }

@@ -164,3 +164,33 @@ describe('Stripe account closure', () => {
     expect(remove).not.toHaveBeenCalled();
   });
 });
+
+it('opens a targeted billing review without changing a subscription', async () => {
+  const create = jest
+    .fn()
+    .mockResolvedValue({ url: 'https://billing.stripe.com/session' });
+  const provider = new StripeBillingProvider(
+    { billingPortal: { sessions: { create } } } as unknown as Stripe,
+    'unused',
+    false,
+  );
+  const base = { customer: 'cus_1', return_url: 'https://example.test' };
+  await provider.portalUrl(base.customer, base.return_url);
+  expect(create).toHaveBeenLastCalledWith(base);
+  for (const action of ['payment', 'update', 'cancel'] as const) {
+    await provider.portalUrl(
+      base.customer,
+      base.return_url,
+      action === 'payment' ? { action } : { action, subscription: 'sub_1' },
+    );
+    const type =
+      action === 'payment' ? 'payment_method_update' : 'subscription_' + action;
+    expect(create).toHaveBeenLastCalledWith({
+      ...base,
+      flow_data:
+        action === 'payment'
+          ? { type }
+          : { type, [type]: { subscription: 'sub_1' } },
+    });
+  }
+});

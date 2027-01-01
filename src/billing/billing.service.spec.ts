@@ -672,6 +672,33 @@ describe('BillingService edge states (ADR 0083)', () => {
     expect((await svc.catalog()).taxBehavior).toBe('inclusive');
   });
 
+  it('resolves portal actions against the current account and rejects stale cancellation', async () => {
+    const { svc, repo, provider } = setup();
+    const portal = jest.spyOn(provider, 'portalUrl');
+    await svc.checkout('acct-1', 'gardener', 'month');
+    const row = repo.rows.get('acct-1')!;
+    for (const action of ['update', 'cancel'] as const) {
+      await svc.portal('acct-1', action);
+      expect(portal).toHaveBeenLastCalledWith(
+        row.customer_id,
+        expect.any(String),
+        { action, subscription: row.subscription_id },
+      );
+    }
+    await svc.portal('acct-1', 'payment');
+    expect(portal).toHaveBeenLastCalledWith(
+      row.customer_id,
+      expect.any(String),
+      { action: 'payment' },
+    );
+    row.cancel_at = new Date(Date.now() + 60000);
+    await expect(svc.portal('acct-1', 'cancel')).rejects.toThrow(/Refresh/);
+    await expect(svc.portal('acct-2', 'update')).rejects.toThrow(
+      /billing account/,
+    );
+    expect(portal).toHaveBeenCalledTimes(3);
+  });
+
   it.each([
     ['past_due', { kind: 'payment_failed', action: 'portal' }],
     ['unpaid', { kind: 'unpaid', action: 'portal' }],

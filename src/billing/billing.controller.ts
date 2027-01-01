@@ -40,6 +40,15 @@ import {
 } from './simulation.provider';
 import { PLAN_ORDER } from '../usage/plans';
 
+import { PORTAL_ACTIONS, type PortalAction } from './provider';
+
+export class PortalDto {
+  @ApiProperty({ enum: PORTAL_ACTIONS, required: false })
+  @IsOptional()
+  @IsIn(PORTAL_ACTIONS)
+  flow?: PortalAction;
+}
+
 export class CheckoutDto {
   @ApiProperty({
     description: 'A paid plan id',
@@ -240,8 +249,8 @@ export class BillingController {
   @ApiOperation({
     summary: 'Customer portal URL (change plan, payment method, cancel)',
   })
-  portal(@Req() req: AuthRequest) {
-    return this.billing.portal(req.account.id);
+  portal(@Req() req: AuthRequest, @Body() input: PortalDto = {}) {
+    return this.billing.portal(req.account.id, input?.flow);
   }
 
   @Get('invoices')

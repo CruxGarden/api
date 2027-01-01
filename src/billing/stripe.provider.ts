@@ -4,6 +4,7 @@ import type {
   BillingProvider,
   CheckoutRequest,
   InvoiceSummary,
+  PortalFlow,
   PriceInfo,
   SubscriptionSnapshot,
   SubscriptionStatus,
@@ -149,10 +150,26 @@ export class StripeBillingProvider implements BillingProvider {
     );
   }
 
-  async portalUrl(customerId: string, returnUrl: string) {
+  async portalUrl(customerId: string, returnUrl: string, flow?: PortalFlow) {
+    const flowData:
+      | Stripe.BillingPortal.SessionCreateParams.FlowData
+      | undefined = !flow
+      ? undefined
+      : flow.action === 'payment'
+        ? { type: 'payment_method_update' }
+        : flow.action === 'update'
+          ? {
+              type: 'subscription_update',
+              subscription_update: { subscription: flow.subscription },
+            }
+          : {
+              type: 'subscription_cancel',
+              subscription_cancel: { subscription: flow.subscription },
+            };
     const s = await this.stripe.billingPortal.sessions.create({
       customer: customerId,
       return_url: returnUrl,
+      ...(flowData && { flow_data: flowData }),
     });
     return s.url;
   }
